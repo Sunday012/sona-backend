@@ -38,7 +38,7 @@ export class AuthController {
   @Public() @HttpCode(200) @Post('reset-password') resetPassword(@Body() input: ResetPasswordDto) {
     return this.auth.resetPassword(input.token, input.newPassword);
   }
-  @HttpCode(204) @Post('logout') logout(@Body() input: RefreshTokenDto) {
+  @Public() @HttpCode(204) @Post('logout') logout(@Body() input: RefreshTokenDto) {
     return this.auth.logout(input.refreshToken);
   }
   @Get('me')
