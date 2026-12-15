@@ -328,7 +328,14 @@ export class AuthService {
         countryCode: true,
         timezone: true,
         createdAt: true,
-        patient: { select: { onboardingStage: true, onboardingCompletedAt: true, preferredDisplayNameCiphertext: true } },
+        patient: {
+          select: {
+            onboardingStage: true,
+            onboardingCompletedAt: true,
+            preferredDisplayNameCiphertext: true,
+            encryptedFirstName: true,
+          },
+        },
         provider: {
           select: { onboardingStage: true, onboardingCompletedAt: true, verificationStatus: true },
         },
@@ -340,12 +347,22 @@ export class AuthService {
         ? {
             onboardingStage: user.patient.onboardingStage,
             onboardingCompletedAt: user.patient.onboardingCompletedAt,
+            firstName: this.readOwnFirstName(user.patient.encryptedFirstName),
             displayName: user.patient.preferredDisplayNameCiphertext
               ? this.encryption.decrypt(user.patient.preferredDisplayNameCiphertext)
               : null,
           }
         : null,
     };
+  }
+
+  private readOwnFirstName(ciphertext: string | null): string | null {
+    if (!ciphertext) return null;
+    try {
+      return this.encryption.decrypt(ciphertext).trim() || null;
+    } catch {
+      return null;
+    }
   }
 
   private async recordFailedLogin(id: string, attempts: number) {
