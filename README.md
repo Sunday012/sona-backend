@@ -66,3 +66,10 @@ the API's Render hostname and any verified custom API domain. Render provides `P
 Do not process real PHI in a standard or free Render workspace. Before production health-data use,
 enable a HIPAA-capable Render workspace, execute the required BAA, and complete
 [the remaining readiness controls](docs/HIPAA.md).
+
+## Patient onboarding API
+
+- `PUT /api/v1/patients/me/onboarding` replaces the signed-in patient's own questionnaire and marks onboarding complete. Accepts `ageRange`, `supportGoals`, `preferences` (an object; its answers can be omitted), and optional `story` (up to 2,000 characters). Returns `204` without echoing answers. The preferences include background, country, languages, professional preferences, session format, availability, time experiencing concerns, and prior support.
+- `GET /api/v1/patients/me/onboarding` returns `{ answers, completedAt }` for that same patient, uses `Cache-Control: no-store`, and returns `answers: null` for existing accounts without a saved questionnaire. Both routes require a verified, active adult patient account.
+- The questionnaire is encrypted with the configured field-encryption key. Only the existing profile columns for age range, support topics, and supported session format are updated for compatibility. The other answers and story are excluded from general profile and staff responses, are not shared or monitored for urgent help, and do not trigger matching. Audit events contain access metadata only. Omitting the optional story on a replacement clears it.
+- Apply the additive migration before deploying the API, then deploy the frontend that calls the new route. Use synthetic records for staging tests.

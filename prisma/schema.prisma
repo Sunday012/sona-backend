@@ -143,6 +143,7 @@ model Patient {
   pushNotifications              Boolean            @default(true)
   onboardingStage                OnboardingStage    @default(PROFILE)
   onboardingCompletedAt          DateTime?
+  onboardingIntakeCiphertext     String?
   createdAt                      DateTime           @default(now())
   updatedAt                      DateTime           @updatedAt
   user                           User               @relation(fields: [userId], references: [id], onDelete: Restrict)
