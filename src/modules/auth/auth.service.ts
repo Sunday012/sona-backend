@@ -272,6 +272,8 @@ export class AuthService {
 
   async refresh(rawToken: string) {
     const claims = await this.verifyRefreshToken(rawToken);
+    const now = new Date();
+    const tokenHash = this.hashToken(rawToken);
     const session = await this.database.refreshSession.findUnique({
       where: { id: claims.jti },
       include: { user: { select: { id: true, roles: true, status: true } } },
@@ -280,27 +282,40 @@ export class AuthService {
       !session ||
       session.userId !== claims.sub ||
       session.revokedAt ||
-      session.expiresAt <= new Date() ||
-      session.tokenHash !== this.hashToken(rawToken)
+      session.expiresAt <= now ||
+      session.tokenHash !== tokenHash ||
+      session.user.status === AccountStatus.SUSPENDED ||
+      session.user.status === AccountStatus.DELETION_PENDING
     ) {
       throw new UnauthorizedException('Invalid refresh token');
     }
     const replacementId = randomUUID();
     const tokenPair = await this.buildTokenPair(session.user, replacementId);
-    await this.database.$transaction([
-      this.database.refreshSession.update({
-        where: { id: session.id },
-        data: { revokedAt: new Date(), lastUsedAt: new Date(), replacedById: replacementId },
-      }),
-      this.database.refreshSession.create({
+    await this.database.$transaction(async (tx) => {
+      const claimed = await tx.refreshSession.updateMany({
+        where: {
+          id: session.id,
+          userId: claims.sub,
+          tokenHash,
+          revokedAt: null,
+          expiresAt: { gt: now },
+          user: {
+            status: { notIn: [AccountStatus.SUSPENDED, AccountStatus.DELETION_PENDING] },
+            emailVerifiedAt: { not: null },
+          },
+        },
+        data: { revokedAt: now, lastUsedAt: now, replacedById: replacementId },
+      });
+      if (claimed.count !== 1) throw new UnauthorizedException('Invalid refresh token');
+      await tx.refreshSession.create({
         data: {
           id: replacementId,
           userId: session.userId,
           tokenHash: this.hashToken(tokenPair.refreshToken),
-          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
+          expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60_000),
         },
-      }),
-    ]);
+      });
+    });
     return tokenPair;
   }
 
@@ -393,10 +408,18 @@ export class AuthService {
     return { accessToken, refreshToken, tokenType: 'Bearer', expiresIn: 900 };
   }
 
-  private verifyRefreshToken(token: string) {
-    return this.jwt.verifyAsync<RefreshClaims>(token, {
-      secret: this.config.getOrThrow('JWT_REFRESH_SECRET'),
-    });
+  private async verifyRefreshToken(token: string) {
+    try {
+      const claims = await this.jwt.verifyAsync<RefreshClaims>(token, {
+        secret: this.config.getOrThrow('JWT_REFRESH_SECRET'),
+      });
+      if (claims.type !== 'refresh' || typeof claims.jti !== 'string' || typeof claims.sub !== 'string') {
+        throw new Error('Invalid refresh claims');
+      }
+      return claims;
+    } catch {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
   }
 
   private async createVerificationToken(userId: string) {
